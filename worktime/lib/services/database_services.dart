@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:sqflite/sqflite.dart';
 import 'package:path/path.dart';
 
@@ -10,7 +12,6 @@ class DatabaseService {
 
   DatabaseService._init();
 
-  // Recupera il database oppure lo inizializza.
   Future<Database> get database async {
     if (_database != null) return _database!;
 
@@ -18,20 +19,18 @@ class DatabaseService {
     return _database!;
   }
 
-  // Apre il database.
   Future<Database> _initDB(String fileName) async {
     final dbPath = await getDatabasesPath();
     final path = join(dbPath, fileName);
 
     return openDatabase(
       path,
-      version: 2,
+      version: 4,
       onCreate: _createDB,
       onUpgrade: _upgradeDB,
     );
   }
 
-  // Crea le tabelle al primo avvio.
   Future<void> _createDB(Database db, int version) async {
     await db.execute('''
       CREATE TABLE work_days (
@@ -45,16 +44,24 @@ class DatabaseService {
     ''');
 
     await _createSettingsTable(db);
+    await _createActiveShiftTable(db);
+    await _createPreferencesTable(db);
   }
 
-  // Aggiorna il database senza cancellare le giornate esistenti.
   Future<void> _upgradeDB(Database db, int oldVersion, int newVersion) async {
     if (oldVersion < 2) {
       await _createSettingsTable(db);
     }
+
+    if (oldVersion < 3) {
+      await _createActiveShiftTable(db);
+    }
+
+    if (oldVersion < 4) {
+      await _createPreferencesTable(db);
+    }
   }
 
-  // Crea la tabella delle impostazioni.
   Future<void> _createSettingsTable(Database db) async {
     await db.execute('''
       CREATE TABLE work_settings (
@@ -73,7 +80,27 @@ class DatabaseService {
     });
   }
 
-  // Recupera le impostazioni.
+  Future<void> _createActiveShiftTable(Database db) async {
+    await db.execute('''
+      CREATE TABLE active_shift (
+        id INTEGER PRIMARY KEY,
+        startDateTime TEXT NOT NULL,
+        breakMinutes INTEGER NOT NULL
+      )
+    ''');
+  }
+
+  // Tabella per le preferenze grafiche.
+  Future<void> _createPreferencesTable(Database db) async {
+    await db.execute('''
+      CREATE TABLE app_preferences (
+        id INTEGER PRIMARY KEY,
+        backgroundImage BLOB
+      )
+    ''');
+  }
+
+  // Recupera le impostazioni lavorative.
   Future<Map<String, dynamic>> getWorkSettings() async {
     final db = await database;
 
@@ -90,7 +117,7 @@ class DatabaseService {
     return result.first;
   }
 
-  // Salva le impostazioni.
+  // Salva le impostazioni lavorative.
   Future<void> saveWorkSettings({
     required String entryTime,
     required String exitTime,
@@ -106,7 +133,7 @@ class DatabaseService {
     }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
-  // Salva una giornata lavorativa.
+  // Salva una giornata completata.
   Future<int> insertWorkDay(WorkDay workDay) async {
     final db = await database;
 
@@ -119,14 +146,61 @@ class DatabaseService {
     });
   }
 
-  // Recupera tutte le giornate lavorative.
+  // Registra il turno appena iniziato.
+  Future<void> saveActiveShift({
+    required DateTime startTime,
+    required int breakMinutes,
+  }) async {
+    final db = await database;
+
+    await db.insert('active_shift', {
+      'id': 1,
+      'startDateTime': startTime.toIso8601String(),
+      'breakMinutes': breakMinutes,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  // Recupera il turno ancora aperto.
+  Future<Map<String, dynamic>?> getActiveShift() async {
+    final db = await database;
+
+    final result = await db.query(
+      'active_shift',
+      where: 'id = ?',
+      whereArgs: [1],
+    );
+
+    if (result.isEmpty) return null;
+
+    return result.first;
+  }
+
+  // Completa il turno e lo salva in una transazione.
+  Future<void> completeActiveShift(WorkDay workDay) async {
+    final db = await database;
+
+    await db.transaction((txn) async {
+      await txn.insert('work_days', {
+        'date': workDay.date.toIso8601String(),
+        'startTime': workDay.startTime,
+        'endTime': workDay.endTime,
+        'breakMinutes': workDay.breakMinutes,
+        'workedMinutes': workDay.workedMinutes,
+      });
+
+      await txn.delete('active_shift', where: 'id = ?', whereArgs: [1]);
+    });
+  }
+
+  // Recupera le giornate completate e il turno in corso.
   Future<List<WorkDay>> getAllWorkDays() async {
     final db = await database;
 
     final result = await db.query('work_days', orderBy: 'date DESC');
 
-    return result.map((row) {
+    final days = result.map((row) {
       return WorkDay(
+        id: row['id'] as int,
         date: DateTime.parse(row['date'] as String),
         startTime: row['startTime'] as String,
         endTime: row['endTime'] as String,
@@ -134,16 +208,88 @@ class DatabaseService {
         workedMinutes: row['workedMinutes'] as int,
       );
     }).toList();
+
+    final activeShift = await getActiveShift();
+
+    if (activeShift != null) {
+      final start = DateTime.parse(activeShift['startDateTime'] as String);
+
+      final breakMinutes = activeShift['breakMinutes'] as int;
+
+      final elapsed = DateTime.now().difference(start);
+
+      days.add(
+        WorkDay(
+          date: DateTime(start.year, start.month, start.day),
+          startTime: _formatTime(start),
+          endTime: '--:--',
+          breakMinutes: breakMinutes,
+          workedMinutes: elapsed.inMinutes,
+          isInProgress: true,
+        ),
+      );
+    }
+
+    days.sort((a, b) => b.date.compareTo(a.date));
+
+    return days;
   }
 
-  // Elimina una giornata.
+  String _formatTime(DateTime time) {
+    return '${time.hour.toString().padLeft(2, '0')}:'
+        '${time.minute.toString().padLeft(2, '0')}';
+  }
+
+  // Recupera l'immagine di sfondo.
+  Future<Uint8List?> getBackgroundImage() async {
+    final db = await database;
+
+    final result = await db.query(
+      'app_preferences',
+      columns: ['backgroundImage'],
+      where: 'id = ?',
+      whereArgs: [1],
+    );
+
+    if (result.isEmpty) return null;
+
+    final image = result.first['backgroundImage'];
+
+    if (image == null) return null;
+
+    if (image is Uint8List) return image;
+
+    if (image is List<int>) {
+      return Uint8List.fromList(image);
+    }
+
+    return null;
+  }
+
+  // Salva l'immagine di sfondo.
+  Future<void> saveBackgroundImage(Uint8List imageBytes) async {
+    final db = await database;
+
+    await db.insert('app_preferences', {
+      'id': 1,
+      'backgroundImage': imageBytes,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  // Elimina lo sfondo personalizzato.
+  Future<void> clearBackgroundImage() async {
+    final db = await database;
+
+    await db.delete('app_preferences', where: 'id = ?', whereArgs: [1]);
+  }
+
+  // Elimina una giornata completata.
   Future<int> deleteWorkDay(int id) async {
     final db = await database;
 
     return db.delete('work_days', where: 'id = ?', whereArgs: [id]);
   }
 
-  // Chiude il database.
   Future<void> close() async {
     if (_database == null) return;
 

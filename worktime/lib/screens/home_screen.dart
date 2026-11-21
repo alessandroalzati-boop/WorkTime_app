@@ -25,6 +25,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   int _breakMinutes = 60;
 
   bool _isSaving = false;
+  bool _isLoading = true;
 
   bool get _isWorking => _startTime != null && _endTime == null;
 
@@ -34,7 +35,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
     WidgetsBinding.instance.addObserver(this);
 
-    _loadBreakSettings();
+    _restoreActiveShift();
   }
 
   @override
@@ -45,111 +46,148 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     super.dispose();
   }
 
-  // Recupera la pausa impostata nelle Impostazioni.
-  Future<void> _loadBreakSettings() async {
+  // Recupera il turno attivo oppure le impostazioni.
+  Future<void> _restoreActiveShift() async {
     try {
-      final settings = await DatabaseService.instance.getWorkSettings();
+      final activeShift = await DatabaseService.instance.getActiveShift();
 
       if (!mounted) return;
 
-      setState(() {
-        _breakMinutes = settings['breakMinutes'] as int;
-      });
+      if (activeShift != null) {
+        final start = DateTime.parse(activeShift['startDateTime'] as String);
+
+        final breakMinutes = activeShift['breakMinutes'] as int;
+
+        setState(() {
+          _startTime = start;
+          _endTime = null;
+          _breakMinutes = breakMinutes;
+          _elapsed = DateTime.now().difference(start);
+        });
+
+        _startTimer();
+      } else {
+        final settings = await DatabaseService.instance.getWorkSettings();
+
+        if (!mounted) return;
+
+        setState(() {
+          _breakMinutes = settings['breakMinutes'] as int;
+        });
+      }
     } catch (error) {
-      debugPrint('Errore caricamento impostazioni: $error');
+      debugPrint('Errore recupero turno: $error');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+      }
     }
+  }
+
+  // Avvia il timer.
+  void _startTimer() {
+    _timer?.cancel();
+
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) => _updateTimer());
   }
 
   // Aggiorna il tempo usando l'orario reale.
   void _updateTimer() {
-    if (_startTime == null || _endTime != null) return;
+    if (_startTime == null || _endTime != null || !mounted) {
+      return;
+    }
 
     setState(() {
       _elapsed = DateTime.now().difference(_startTime!);
     });
   }
 
-  // Avvia il turno.
+  // Avvia e registra il turno.
   Future<void> _startWork() async {
-    if (_isWorking) return;
+    if (_isWorking || _isSaving || _isLoading) return;
 
-    // Recupera le impostazioni più recenti.
     try {
       final settings = await DatabaseService.instance.getWorkSettings();
+
+      final breakMinutes = settings['breakMinutes'] as int;
+
+      final start = DateTime.now();
+
+      await DatabaseService.instance.saveActiveShift(
+        startTime: start,
+        breakMinutes: breakMinutes,
+      );
 
       if (!mounted) return;
 
       setState(() {
-        _breakMinutes = settings['breakMinutes'] as int;
-        _startTime = DateTime.now();
+        _startTime = start;
         _endTime = null;
         _elapsed = Duration.zero;
+        _breakMinutes = breakMinutes;
       });
 
-      _timer?.cancel();
-
-      _timer = Timer.periodic(
-        const Duration(seconds: 1),
-        (_) => _updateTimer(),
-      );
+      _startTimer();
     } catch (error) {
       if (!mounted) return;
 
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Errore nel caricamento: $error')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Errore avvio turno: $error')));
     }
   }
 
-  // Formatta un orario.
+  // Formatta un orario HH:mm.
   String _formatTime(DateTime time) {
     return '${time.hour.toString().padLeft(2, '0')}:'
         '${time.minute.toString().padLeft(2, '0')}';
   }
 
-  // Termina il turno e lo salva in SQLite.
+  // Calcola i minuti effettivamente lavorati.
+  int _calculateWorkedMinutes(Duration elapsed) {
+    final rawMinutes = elapsed.inMinutes;
+
+    if (rawMinutes <= _breakMinutes) {
+      return rawMinutes;
+    }
+
+    return rawMinutes - _breakMinutes;
+  }
+
+  // Termina il turno e lo salva definitivamente.
   Future<void> _stopWork() async {
-    if (!_isWorking || _startTime == null || _isSaving) return;
+    if (!_isWorking || _startTime == null || _isSaving) {
+      return;
+    }
 
     final start = _startTime!;
     final end = DateTime.now();
 
     _timer?.cancel();
 
+    final elapsed = end.difference(start);
+
     setState(() {
       _endTime = end;
-      _elapsed = end.difference(start);
+      _elapsed = elapsed;
       _isSaving = true;
     });
 
     try {
-      // Recupera la pausa attualmente configurata.
-      final settings = await DatabaseService.instance.getWorkSettings();
-
-      final breakMinutes = settings['breakMinutes'] as int;
-
-      final rawMinutes = end.difference(start).inMinutes;
-
-      final workedMinutes = rawMinutes > breakMinutes
-          ? rawMinutes - breakMinutes
-          : 0;
+      final workedMinutes = _calculateWorkedMinutes(elapsed);
 
       final workDay = WorkDay(
         date: DateTime(start.year, start.month, start.day),
         startTime: _formatTime(start),
         endTime: _formatTime(end),
-        breakMinutes: breakMinutes,
+        breakMinutes: _breakMinutes,
         workedMinutes: workedMinutes,
       );
 
-      // Salva la giornata nel database.
-      await DatabaseService.instance.insertWorkDay(workDay);
+      await DatabaseService.instance.completeActiveShift(workDay);
 
       if (!mounted) return;
-
-      setState(() {
-        _breakMinutes = breakMinutes;
-      });
 
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -159,6 +197,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       );
     } catch (error) {
       if (!mounted) return;
+
+      // Se il salvataggio fallisce, il turno rimane attivo
+      // e può essere recuperato.
+      setState(() {
+        _endTime = null;
+      });
+
+      _startTimer();
 
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -175,7 +221,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
   }
 
-  // Quando torni nell'app, ricalcola il tempo.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && _isWorking) {
@@ -183,7 +228,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
   }
 
-  // Formatta il timer in ore, minuti e secondi.
+  // Timer completo: ore, minuti e secondi.
   String get _formattedTime {
     final hours = _elapsed.inHours;
     final minutes = _elapsed.inMinutes.remainder(60);
@@ -206,11 +251,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     return _formatTime(_endTime!);
   }
 
-  // Calcola le ore lavorate usando la pausa configurata.
+  // Durante il turno mostra il tempo trascorso.
+  // Dopo lo stop mostra il tempo lavorato.
   Duration get _workedTime {
-    final minutes = _elapsed.inMinutes - _breakMinutes;
+    if (_isWorking) {
+      return _elapsed;
+    }
 
-    return Duration(minutes: minutes > 0 ? minutes : 0);
+    return Duration(minutes: _calculateWorkedMinutes(_elapsed));
   }
 
   String get _formattedWorkedTime {
@@ -222,6 +270,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
+    if (_isLoading) {
+      return const Center(child: CircularProgressIndicator(color: appGreen));
+    }
+
     return SafeArea(
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(20),
@@ -298,7 +350,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   SizedBox(
                     width: double.infinity,
                     child: ElevatedButton.icon(
-                      onPressed: _isSaving
+                      onPressed: _isSaving || _isLoading
                           ? null
                           : _isWorking
                           ? _stopWork
@@ -360,7 +412,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             SummaryCard(
               title: 'Ore lavorate',
               value: _formattedWorkedTime,
-              subtitle: 'Pausa di $_breakMinutes minuti esclusa',
+              subtitle: _isWorking
+                  ? 'Tempo trascorso, pausa non ancora sottratta'
+                  : 'Pausa di $_breakMinutes minuti esclusa',
               icon: Icons.access_time,
             ),
 
