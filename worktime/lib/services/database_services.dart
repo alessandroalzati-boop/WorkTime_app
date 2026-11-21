@@ -25,7 +25,7 @@ class DatabaseService {
 
     return openDatabase(
       path,
-      version: 4,
+      version: 5,
       onCreate: _createDB,
       onUpgrade: _upgradeDB,
     );
@@ -58,7 +58,14 @@ class DatabaseService {
     }
 
     if (oldVersion < 4) {
-      await _createPreferencesTable(db);
+      await _createPreferencesTable(db, includeProfileImage: false);
+    }
+
+    if (oldVersion < 5) {
+      await db.execute('''
+        ALTER TABLE app_preferences
+        ADD COLUMN profileImage BLOB
+      ''');
     }
   }
 
@@ -90,12 +97,16 @@ class DatabaseService {
     ''');
   }
 
-  // Tabella per le preferenze grafiche.
-  Future<void> _createPreferencesTable(Database db) async {
+  // Tabella delle preferenze grafiche.
+  Future<void> _createPreferencesTable(
+    Database db, {
+    bool includeProfileImage = true,
+  }) async {
     await db.execute('''
       CREATE TABLE app_preferences (
         id INTEGER PRIMARY KEY,
         backgroundImage BLOB
+        ${includeProfileImage ? ', profileImage BLOB' : ''}
       )
     ''');
   }
@@ -215,7 +226,6 @@ class DatabaseService {
       final start = DateTime.parse(activeShift['startDateTime'] as String);
 
       final breakMinutes = activeShift['breakMinutes'] as int;
-
       final elapsed = DateTime.now().difference(start);
 
       days.add(
@@ -240,6 +250,19 @@ class DatabaseService {
         '${time.minute.toString().padLeft(2, '0')}';
   }
 
+  // Converte i dati dell'immagine in Uint8List.
+  Uint8List? _convertImage(dynamic image) {
+    if (image == null) return null;
+
+    if (image is Uint8List) return image;
+
+    if (image is List<int>) {
+      return Uint8List.fromList(image);
+    }
+
+    return null;
+  }
+
   // Recupera l'immagine di sfondo.
   Future<Uint8List?> getBackgroundImage() async {
     final db = await database;
@@ -253,17 +276,7 @@ class DatabaseService {
 
     if (result.isEmpty) return null;
 
-    final image = result.first['backgroundImage'];
-
-    if (image == null) return null;
-
-    if (image is Uint8List) return image;
-
-    if (image is List<int>) {
-      return Uint8List.fromList(image);
-    }
-
-    return null;
+    return _convertImage(result.first['backgroundImage']);
   }
 
   // Salva l'immagine di sfondo.
@@ -280,7 +293,50 @@ class DatabaseService {
   Future<void> clearBackgroundImage() async {
     final db = await database;
 
-    await db.delete('app_preferences', where: 'id = ?', whereArgs: [1]);
+    await db.update(
+      'app_preferences',
+      {'backgroundImage': null},
+      where: 'id = ?',
+      whereArgs: [1],
+    );
+  }
+
+  // Recupera la foto del profilo.
+  Future<Uint8List?> getProfileImage() async {
+    final db = await database;
+
+    final result = await db.query(
+      'app_preferences',
+      columns: ['profileImage'],
+      where: 'id = ?',
+      whereArgs: [1],
+    );
+
+    if (result.isEmpty) return null;
+
+    return _convertImage(result.first['profileImage']);
+  }
+
+  // Salva la foto del profilo.
+  Future<void> saveProfileImage(Uint8List imageBytes) async {
+    final db = await database;
+
+    await db.insert('app_preferences', {
+      'id': 1,
+      'profileImage': imageBytes,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  // Elimina solamente la foto del profilo.
+  Future<void> clearProfileImage() async {
+    final db = await database;
+
+    await db.update(
+      'app_preferences',
+      {'profileImage': null},
+      where: 'id = ?',
+      whereArgs: [1],
+    );
   }
 
   // Elimina una giornata completata.

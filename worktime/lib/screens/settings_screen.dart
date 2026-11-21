@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../services/background_service.dart';
+import '../services/profile_services.dart';
 import '../widgets/app_widgets.dart';
 import 'schedule_screen.dart';
 
@@ -15,14 +16,15 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   final ImagePicker _picker = ImagePicker();
 
-  bool _isPicking = false;
+  bool _isPickingBackground = false;
+  bool _isPickingProfile = false;
 
-  // Seleziona una fotografia dal dispositivo.
+  // Seleziona una fotografia per lo sfondo.
   Future<void> _selectBackground() async {
-    if (_isPicking) return;
+    if (_isPickingBackground) return;
 
     setState(() {
-      _isPicking = true;
+      _isPickingBackground = true;
     });
 
     try {
@@ -44,17 +46,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
       if (!mounted) return;
 
-      setState(() {});
-
       _showMessage('Sfondo personalizzato salvato!');
     } catch (error) {
       if (!mounted) return;
-
       _showMessage('Errore durante la selezione: $error');
     } finally {
       if (mounted) {
         setState(() {
-          _isPicking = false;
+          _isPickingBackground = false;
         });
       }
     }
@@ -73,15 +72,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           actions: [
             TextButton(
-              onPressed: () {
-                Navigator.pop(dialogContext, false);
-              },
+              onPressed: () => Navigator.pop(dialogContext, false),
               child: const Text('Annulla'),
             ),
             FilledButton(
-              onPressed: () {
-                Navigator.pop(dialogContext, true);
-              },
+              onPressed: () => Navigator.pop(dialogContext, true),
               child: const Text('Ripristina'),
             ),
           ],
@@ -96,13 +91,89 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
       if (!mounted) return;
 
-      setState(() {});
-
       _showMessage('Sfondo originale ripristinato!');
     } catch (error) {
       if (!mounted) return;
-
       _showMessage('Errore durante il ripristino: $error');
+    }
+  }
+
+  // Seleziona una fotografia per il profilo.
+  Future<void> _selectProfileImage() async {
+    if (_isPickingProfile) return;
+
+    setState(() {
+      _isPickingProfile = true;
+    });
+
+    try {
+      final pickedImage = await _picker.pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 85,
+        maxWidth: 800,
+      );
+
+      if (pickedImage == null) return;
+
+      final imageBytes = await pickedImage.readAsBytes();
+
+      if (imageBytes.isEmpty) {
+        throw Exception('Immagine non valida.');
+      }
+
+      await ProfileService.instance.setProfileImage(imageBytes);
+
+      if (!mounted) return;
+
+      _showMessage('Foto profilo aggiornata!');
+    } catch (error) {
+      if (!mounted) return;
+      _showMessage('Errore durante il caricamento: $error');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isPickingProfile = false;
+        });
+      }
+    }
+  }
+
+  // Rimuove la fotografia del profilo.
+  Future<void> _removeProfileImage() async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('Rimuovere la foto profilo?'),
+          content: const Text(
+            'La fotografia verrà eliminata '
+            'e tornerà l’icona del profilo originale.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Annulla'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Rimuovi'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (confirm != true) return;
+
+    try {
+      await ProfileService.instance.removeProfileImage();
+
+      if (!mounted) return;
+
+      _showMessage('Foto profilo rimossa!');
+    } catch (error) {
+      if (!mounted) return;
+      _showMessage('Errore durante la rimozione: $error');
     }
   }
 
@@ -126,44 +197,101 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
           const SizedBox(height: 25),
 
-          // Profilo personale.
-          Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: appGreen,
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: const Row(
-              children: [
-                CircleAvatar(
-                  radius: 27,
-                  backgroundColor: Colors.white,
-                  child: Icon(Icons.person, color: appGreen, size: 30),
+          // PROFILO PERSONALE.
+          AnimatedBuilder(
+            animation: ProfileService.instance,
+            builder: (context, _) {
+              final profileImage = ProfileService.instance.profileImage;
+
+              return Container(
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(
+                  color: appGreen,
+                  borderRadius: BorderRadius.circular(20),
                 ),
-                SizedBox(width: 15),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                child: Row(
                   children: [
-                    Text(
-                      'Il mio profilo',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 17,
-                        fontWeight: FontWeight.bold,
+                    CircleAvatar(
+                      radius: 30,
+                      backgroundColor: Colors.white,
+                      backgroundImage: profileImage != null
+                          ? MemoryImage(profileImage)
+                          : null,
+                      child: profileImage == null
+                          ? const Icon(Icons.person, color: appGreen, size: 34)
+                          : null,
+                    ),
+
+                    const SizedBox(width: 15),
+
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Il mio profilo',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 17,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          SizedBox(height: 4),
+                          Text(
+                            'Gestione personale',
+                            style: TextStyle(color: Colors.white70),
+                          ),
+                        ],
                       ),
                     ),
-                    SizedBox(height: 4),
-                    Text(
-                      'Gestione personale',
-                      style: TextStyle(color: Colors.white70),
+
+                    IconButton(
+                      onPressed: _isPickingProfile ? null : _selectProfileImage,
+                      tooltip: 'Modifica foto profilo',
+                      icon: _isPickingProfile
+                          ? const SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Icon(
+                              Icons.camera_alt_outlined,
+                              color: Colors.white,
+                            ),
                     ),
                   ],
                 ),
-              ],
-            ),
+              );
+            },
           ),
 
-          const SizedBox(height: 28),
+          const SizedBox(height: 10),
+
+          AnimatedBuilder(
+            animation: ProfileService.instance,
+            builder: (context, _) {
+              final profileImage = ProfileService.instance.profileImage;
+
+              if (profileImage == null) {
+                return const SizedBox.shrink();
+              }
+
+              return Align(
+                alignment: Alignment.centerRight,
+                child: TextButton.icon(
+                  onPressed: _isPickingProfile ? null : _removeProfileImage,
+                  icon: const Icon(Icons.delete_outline),
+                  label: const Text('Rimuovi foto profilo'),
+                  style: TextButton.styleFrom(foregroundColor: Colors.red),
+                ),
+              );
+            },
+          ),
+
+          const SizedBox(height: 18),
 
           const SectionTitle(title: 'Preferenze'),
 
@@ -181,7 +309,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             },
           ),
 
-          // Personalizzazione dello sfondo.
+          // PERSONALIZZAZIONE DELLO SFONDO.
           Container(
             margin: const EdgeInsets.only(bottom: 12),
             padding: const EdgeInsets.all(17),
@@ -220,7 +348,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
                 if (backgroundImage != null) ...[
                   const SizedBox(height: 16),
-
                   ClipRRect(
                     borderRadius: BorderRadius.circular(14),
                     child: Image.memory(
@@ -231,9 +358,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       gaplessPlayback: true,
                     ),
                   ),
-
                   const SizedBox(height: 8),
-
                   const Text(
                     'Sfondo attualmente selezionato',
                     style: TextStyle(color: appGrey, fontSize: 12),
@@ -245,8 +370,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 SizedBox(
                   width: double.infinity,
                   child: ElevatedButton.icon(
-                    onPressed: _isPicking ? null : _selectBackground,
-                    icon: _isPicking
+                    onPressed: _isPickingBackground ? null : _selectBackground,
+                    icon: _isPickingBackground
                         ? const SizedBox(
                             width: 18,
                             height: 18,
@@ -254,7 +379,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           )
                         : const Icon(Icons.photo_library_outlined),
                     label: Text(
-                      _isPicking ? 'Caricamento...' : 'Seleziona immagine',
+                      _isPickingBackground
+                          ? 'Caricamento...'
+                          : 'Seleziona immagine',
                     ),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: appGreen,
@@ -266,11 +393,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
                 if (backgroundImage != null) ...[
                   const SizedBox(height: 8),
-
                   SizedBox(
                     width: double.infinity,
                     child: OutlinedButton.icon(
-                      onPressed: _isPicking ? null : _removeBackground,
+                      onPressed: _isPickingBackground
+                          ? null
+                          : _removeBackground,
                       icon: const Icon(Icons.restore),
                       label: const Text('Ripristina sfondo originale'),
                       style: OutlinedButton.styleFrom(
