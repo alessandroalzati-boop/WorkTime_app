@@ -1,122 +1,742 @@
-import 'package:material_ui/material_ui.dart';
+import 'dart:async';
+
+import 'package:flutter/material.dart';
 
 void main() {
-  runApp(const MyApp());
+  runApp(const WorkTimeApp());
 }
 
-class MyApp extends StatelessWidget {
-  const MyApp({super.key});
+// COLORI
+const Color verde = Color(0xFF397A65);
+const Color sfondo = Color(0xFFF5F7F6);
+const Color testo = Color(0xFF26332D);
 
-  // This widget is the root of your application.
+// APP PRINCIPALE
+class WorkTimeApp extends StatelessWidget {
+  const WorkTimeApp({super.key});
+
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Flutter Demo',
+      debugShowCheckedModeBanner: false,
+      title: 'WorkTime',
       theme: ThemeData(
-        // This is the theme of your application.
-        //
-        // TRY THIS: Try running your application with "flutter run". You'll see
-        // the application has a purple toolbar. Then, without quitting the app,
-        // try changing the seedColor in the colorScheme below to Colors.green
-        // and then invoke "hot reload" (save your changes or press the "hot
-        // reload" button in a Flutter-supported IDE, or press "r" if you used
-        // the command line to start the app).
-        //
-        // Notice that the counter didn't reset back to zero; the application
-        // state is not lost during the reload. To reset the state, use hot
-        // restart instead.
-        //
-        // This works for code too, not just values: Most code changes can be
-        // tested with just a hot reload.
-        colorScheme: .fromSeed(seedColor: Colors.deepPurple),
+        useMaterial3: true,
+        scaffoldBackgroundColor: sfondo,
+        colorScheme: ColorScheme.fromSeed(seedColor: verde),
+        appBarTheme: const AppBarTheme(
+          backgroundColor: sfondo,
+          foregroundColor: testo,
+          elevation: 0,
+        ),
       ),
-      home: const MyHomePage(title: 'Flutter Demo Home Page'),
+      home: const MainNavigation(),
     );
   }
 }
 
-class MyHomePage extends StatefulWidget {
-  const MyHomePage({super.key, required this.title});
+// MODELLO DI UN TURNO
+class WorkDay {
+  final DateTime data;
+  final DateTime entrata;
+  final DateTime uscita;
+  final Duration durata;
 
-  // This widget is the home page of your application. It is stateful, meaning
-  // that it has a State object (defined below) that contains fields that affect
-  // how it looks.
-
-  // This class is the configuration for the state. It holds the values (in this
-  // case the title) provided by the parent (in this case the App widget) and
-  // used by the build method of the State. Fields in a Widget subclass are
-  // always marked "final".
-
-  final String title;
-
-  @override
-  State<MyHomePage> createState() => _MyHomePageState();
+  WorkDay({
+    required this.data,
+    required this.entrata,
+    required this.uscita,
+    required this.durata,
+  });
 }
 
-class _MyHomePageState extends State<MyHomePage> {
-  int _counter = 0;
+// NAVIGAZIONE PRINCIPALE
+class MainNavigation extends StatefulWidget {
+  const MainNavigation({super.key});
 
-  void _incrementCounter() {
+  @override
+  State<MainNavigation> createState() => _MainNavigationState();
+}
+
+class _MainNavigationState extends State<MainNavigation> {
+  int paginaSelezionata = 0;
+
+  DateTime? inizioTurno;
+  DateTime? fineTurno;
+
+  Duration tempoTrascorso = Duration.zero;
+
+  Timer? timer;
+
+  final List<WorkDay> storico = [];
+
+  bool get turnoAttivo => inizioTurno != null && fineTurno == null;
+
+  Duration get oreLavorate {
+    final minuti = tempoTrascorso.inMinutes - 60;
+    return Duration(minutes: minuti > 0 ? minuti : 0);
+  }
+
+  void iniziaTurno() {
     setState(() {
-      // This call to setState tells the Flutter framework that something has
-      // changed in this State, which causes it to rerun the build method below
-      // so that the display can reflect the updated values. If we changed
-      // _counter without calling setState(), then the build method would not be
-      // called again, and so nothing would appear to happen.
-      _counter++;
+      inizioTurno = DateTime.now();
+      fineTurno = null;
+      tempoTrascorso = Duration.zero;
     });
+
+    timer?.cancel();
+
+    timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (inizioTurno != null && mounted) {
+        setState(() {
+          tempoTrascorso = DateTime.now().difference(inizioTurno!);
+        });
+      }
+    });
+  }
+
+  void terminaTurno() {
+    if (inizioTurno == null) return;
+
+    final uscita = DateTime.now();
+    final durata = uscita.difference(inizioTurno!);
+    final minutiLavorati = durata.inMinutes - 60;
+
+    setState(() {
+      fineTurno = uscita;
+
+      storico.insert(
+        0,
+        WorkDay(
+          data: inizioTurno!,
+          entrata: inizioTurno!,
+          uscita: uscita,
+          durata: Duration(minutes: minutiLavorati > 0 ? minutiLavorati : 0),
+        ),
+      );
+
+      tempoTrascorso = durata;
+      inizioTurno = null;
+    });
+
+    timer?.cancel();
+    timer = null;
+  }
+
+  @override
+  void dispose() {
+    timer?.cancel();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    // This method is rerun every time setState is called, for instance as done
-    // by the _incrementCounter method above.
-    //
-    // The Flutter framework has been optimized to make rerunning build methods
-    // fast, so that you can just rebuild anything that needs updating rather
-    // than having to individually change instances of widgets.
+    final pagine = [
+      HomeScreen(
+        turnoAttivo: turnoAttivo,
+        tempoTrascorso: tempoTrascorso,
+        oreLavorate: oreLavorate,
+        inizioTurno: inizioTurno,
+        onInizia: iniziaTurno,
+        onTermina: terminaTurno,
+        storico: storico,
+      ),
+      HistoryScreen(storico: storico),
+      MonthlyScreen(storico: storico),
+      const SettingsScreen(),
+    ];
+
     return Scaffold(
-      appBar: AppBar(
-        // TRY THIS: Try changing the color here to a specific color (to
-        // Colors.amber, perhaps?) and trigger a hot reload to see the AppBar
-        // change color while the other colors stay the same.
-        backgroundColor: Theme.of(context).colorScheme.inversePrimary,
-        // Here we take the value from the MyHomePage object that was created by
-        // the App.build method, and use it to set our appbar title.
-        title: Text(widget.title),
-      ),
-      body: Center(
-        // Center is a layout widget. It takes a single child and positions it
-        // in the middle of the parent.
-        child: Column(
-          // Column is also a layout widget. It takes a list of children and
-          // arranges them vertically. By default, it sizes itself to fit its
-          // children horizontally, and tries to be as tall as its parent.
-          //
-          // Column has various properties to control how it sizes itself and
-          // how it positions its children. Here we use mainAxisAlignment to
-          // center the children vertically; the main axis here is the vertical
-          // axis because Columns are vertical (the cross axis would be
-          // horizontal).
-          //
-          // TRY THIS: Invoke "debug painting" (choose the "Toggle Debug Paint"
-          // action in the IDE, or press "p" in the console), to see the
-          // wireframe for each widget.
-          mainAxisAlignment: .center,
-          children: [
-            const Text('You have pushed the button this many times:'),
-            Text(
-              '$_counter',
-              style: Theme.of(context).textTheme.headlineMedium,
-            ),
-          ],
-        ),
-      ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: _incrementCounter,
-        tooltip: 'Increment',
-        child: const Icon(Icons.add),
+      body: SafeArea(child: pagine[paginaSelezionata]),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: paginaSelezionata,
+        onDestinationSelected: (index) {
+          setState(() {
+            paginaSelezionata = index;
+          });
+        },
+        destinations: const [
+          NavigationDestination(
+            icon: Icon(Icons.home_outlined),
+            selectedIcon: Icon(Icons.home),
+            label: 'Home',
+          ),
+          NavigationDestination(icon: Icon(Icons.history), label: 'Storico'),
+          NavigationDestination(
+            icon: Icon(Icons.bar_chart_outlined),
+            label: 'Mensile',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.settings_outlined),
+            label: 'Impostazioni',
+          ),
+        ],
       ),
     );
   }
+}
+
+// SCHERMATA HOME
+class HomeScreen extends StatelessWidget {
+  final bool turnoAttivo;
+  final Duration tempoTrascorso;
+  final Duration oreLavorate;
+  final DateTime? inizioTurno;
+  final VoidCallback onInizia;
+  final VoidCallback onTermina;
+  final List<WorkDay> storico;
+
+  const HomeScreen({
+    super.key,
+    required this.turnoAttivo,
+    required this.tempoTrascorso,
+    required this.oreLavorate,
+    required this.inizioTurno,
+    required this.onInizia,
+    required this.onTermina,
+    required this.storico,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: const EdgeInsets.all(22),
+      children: [
+        const Text(
+          'WorkTime',
+          style: TextStyle(
+            fontSize: 27,
+            fontWeight: FontWeight.bold,
+            color: testo,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          'Gestisci le tue ore lavorative.',
+          style: TextStyle(color: Colors.grey.shade600),
+        ),
+        const SizedBox(height: 28),
+
+        // TIMER
+        Container(
+          padding: const EdgeInsets.all(24),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(24),
+          ),
+          child: Column(
+            children: [
+              Icon(
+                turnoAttivo ? Icons.timer : Icons.access_time_rounded,
+                color: verde,
+                size: 45,
+              ),
+              const SizedBox(height: 14),
+              Text(
+                turnoAttivo ? 'Turno in corso' : 'Pronto per iniziare?',
+                style: const TextStyle(
+                  fontSize: 19,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 15),
+              Text(
+                formattaDurata(tempoTrascorso),
+                style: const TextStyle(
+                  fontSize: 43,
+                  fontWeight: FontWeight.bold,
+                  color: verde,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                turnoAttivo && inizioTurno != null
+                    ? 'Entrata: ${formattaOra(inizioTurno!)}'
+                    : 'Tempo trascorso del turno',
+                style: TextStyle(color: Colors.grey.shade600),
+              ),
+              const SizedBox(height: 24),
+              SizedBox(
+                width: double.infinity,
+                height: 52,
+                child: FilledButton.icon(
+                  onPressed: turnoAttivo ? onTermina : onInizia,
+                  icon: Icon(turnoAttivo ? Icons.stop : Icons.play_arrow),
+                  label: Text(turnoAttivo ? 'Termina turno' : 'Inizia turno'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: turnoAttivo ? Colors.red.shade600 : verde,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+
+        const SizedBox(height: 26),
+
+        const Text(
+          'Riepilogo di oggi',
+          style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+        ),
+        const SizedBox(height: 14),
+
+        Row(
+          children: [
+            Expanded(
+              child: SummaryCard(
+                titolo: 'Ore lavorate',
+                valore: formattaOre(oreLavorate),
+                icona: Icons.work_outline,
+              ),
+            ),
+            const SizedBox(width: 12),
+            const Expanded(
+              child: SummaryCard(
+                titolo: 'Pausa pranzo',
+                valore: '1 ora',
+                icona: Icons.restaurant_outlined,
+              ),
+            ),
+          ],
+        ),
+
+        const SizedBox(height: 26),
+
+        const Text(
+          'Ultimo turno',
+          style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+        ),
+        const SizedBox(height: 12),
+
+        if (storico.isEmpty)
+          const EmptyState(messaggio: 'Non hai ancora registrato nessun turno.')
+        else
+          WorkDayCard(giorno: storico.first),
+      ],
+    );
+  }
+}
+
+// SCHERMATA STORICO
+class HistoryScreen extends StatelessWidget {
+  final List<WorkDay> storico;
+
+  const HistoryScreen({super.key, required this.storico});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.all(22),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Storico',
+            style: TextStyle(fontSize: 27, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Tutti i tuoi turni lavorativi.',
+            style: TextStyle(color: Colors.grey.shade600),
+          ),
+          const SizedBox(height: 24),
+          Expanded(
+            child: storico.isEmpty
+                ? const EmptyState(
+                    messaggio: 'Non ci sono ancora turni registrati.',
+                  )
+                : ListView.separated(
+                    itemCount: storico.length,
+                    separatorBuilder: (_, __) => const SizedBox(height: 12),
+                    itemBuilder: (context, index) {
+                      return WorkDayCard(giorno: storico[index]);
+                    },
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// SCHERMATA RIEPILOGO MENSILE
+class MonthlyScreen extends StatelessWidget {
+  final List<WorkDay> storico;
+
+  const MonthlyScreen({super.key, required this.storico});
+
+  @override
+  Widget build(BuildContext context) {
+    final oggi = DateTime.now();
+
+    final turniMese = storico.where((giorno) {
+      return giorno.data.year == oggi.year && giorno.data.month == oggi.month;
+    }).toList();
+
+    final totaleMinuti = turniMese.fold<int>(
+      0,
+      (totale, giorno) => totale + giorno.durata.inMinutes,
+    );
+
+    final media = turniMese.isEmpty ? 0 : totaleMinuti ~/ turniMese.length;
+
+    return ListView(
+      padding: const EdgeInsets.all(22),
+      children: [
+        const Text(
+          'Riepilogo mensile',
+          style: TextStyle(fontSize: 27, fontWeight: FontWeight.bold),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          'La tua attività lavorativa.',
+          style: TextStyle(color: Colors.grey.shade600),
+        ),
+        const SizedBox(height: 26),
+
+        Container(
+          padding: const EdgeInsets.all(24),
+          decoration: BoxDecoration(
+            color: verde,
+            borderRadius: BorderRadius.circular(22),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Totale ore lavorate',
+                style: TextStyle(color: Colors.white70, fontSize: 16),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                formattaOre(Duration(minutes: totaleMinuti)),
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 38,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                '${nomeMese(oggi.month)} ${oggi.year}',
+                style: const TextStyle(color: Colors.white70),
+              ),
+            ],
+          ),
+        ),
+
+        const SizedBox(height: 18),
+
+        Row(
+          children: [
+            Expanded(
+              child: SummaryCard(
+                titolo: 'Giorni lavorati',
+                valore: '${turniMese.length}',
+                icona: Icons.calendar_today_outlined,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: SummaryCard(
+                titolo: 'Media giornaliera',
+                valore: formattaOre(Duration(minutes: media)),
+                icona: Icons.trending_up,
+              ),
+            ),
+          ],
+        ),
+
+        const SizedBox(height: 24),
+
+        const Text(
+          'Dettaglio del mese',
+          style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+        ),
+        const SizedBox(height: 12),
+
+        if (turniMese.isEmpty)
+          const EmptyState(
+            messaggio: 'Non ci sono ancora dati per questo mese.',
+          )
+        else
+          ...turniMese.map(
+            (giorno) => Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: WorkDayCard(giorno: giorno),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+// SCHERMATA IMPOSTAZIONI
+class SettingsScreen extends StatelessWidget {
+  const SettingsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: const EdgeInsets.all(22),
+      children: [
+        const Text(
+          'Impostazioni',
+          style: TextStyle(fontSize: 27, fontWeight: FontWeight.bold),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          'Personalizza WorkTime.',
+          style: TextStyle(color: Colors.grey.shade600),
+        ),
+        const SizedBox(height: 26),
+
+        const SettingsTile(
+          icona: Icons.restaurant_outlined,
+          titolo: 'Pausa pranzo',
+          descrizione: 'Deduzione automatica di 1 ora',
+          valore: '60 min',
+        ),
+
+        const SettingsTile(
+          icona: Icons.access_time,
+          titolo: 'Orario lavorativo',
+          descrizione: 'Monitora il tempo del tuo turno',
+        ),
+
+        const SettingsTile(
+          icona: Icons.storage_outlined,
+          titolo: 'Archiviazione',
+          descrizione: 'Dati salvati localmente sul dispositivo',
+        ),
+
+        const SettingsTile(
+          icona: Icons.info_outline,
+          titolo: 'Informazioni',
+          descrizione: 'WorkTime - Gestione delle ore lavorative',
+        ),
+
+        const SizedBox(height: 24),
+
+        const Center(
+          child: Text('WorkTime v1.0.0', style: TextStyle(color: Colors.grey)),
+        ),
+      ],
+    );
+  }
+}
+
+// COMPONENTE RIEPILOGO
+class SummaryCard extends StatelessWidget {
+  final String titolo;
+  final String valore;
+  final IconData icona;
+
+  const SummaryCard({
+    super.key,
+    required this.titolo,
+    required this.valore,
+    required this.icona,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(17),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icona, color: verde, size: 25),
+          const SizedBox(height: 14),
+          Text(
+            titolo,
+            style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            valore,
+            style: const TextStyle(
+              fontSize: 19,
+              fontWeight: FontWeight.bold,
+              color: testo,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// COMPONENTE SINGOLO TURNO
+class WorkDayCard extends StatelessWidget {
+  final WorkDay giorno;
+
+  const WorkDayCard({super.key, required this.giorno});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(17),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.calendar_month, color: verde),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  formattaData(giorno.data),
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+              ),
+              Text(
+                formattaOre(giorno.durata),
+                style: const TextStyle(
+                  color: verde,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ],
+          ),
+          const Divider(height: 24),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text('Entrata: ${formattaOra(giorno.entrata)}'),
+              Text('Uscita: ${formattaOra(giorno.uscita)}'),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// COMPONENTE IMPOSTAZIONI
+class SettingsTile extends StatelessWidget {
+  final IconData icona;
+  final String titolo;
+  final String descrizione;
+  final String? valore;
+
+  const SettingsTile({
+    super.key,
+    required this.icona,
+    required this.titolo,
+    required this.descrizione,
+    this.valore,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(17),
+      ),
+      child: ListTile(
+        contentPadding: const EdgeInsets.all(14),
+        leading: Icon(icona, color: verde, size: 27),
+        title: Text(
+          titolo,
+          style: const TextStyle(fontWeight: FontWeight.bold),
+        ),
+        subtitle: Text(descrizione),
+        trailing: valore != null
+            ? Text(
+                valore!,
+                style: const TextStyle(
+                  color: verde,
+                  fontWeight: FontWeight.bold,
+                ),
+              )
+            : const Icon(Icons.chevron_right),
+      ),
+    );
+  }
+}
+
+// SCHERMATA VUOTA
+class EmptyState extends StatelessWidget {
+  final String messaggio;
+
+  const EmptyState({super.key, required this.messaggio});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(25),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Column(
+        children: [
+          Icon(Icons.inbox_outlined, size: 40, color: Colors.grey.shade400),
+          const SizedBox(height: 12),
+          Text(
+            messaggio,
+            textAlign: TextAlign.center,
+            style: TextStyle(color: Colors.grey.shade600),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// FUNZIONI DI SUPPORTO
+String formattaDurata(Duration durata) {
+  final ore = durata.inHours.toString().padLeft(2, '0');
+  final minuti = (durata.inMinutes % 60).toString().padLeft(2, '0');
+  final secondi = (durata.inSeconds % 60).toString().padLeft(2, '0');
+
+  return '$ore:$minuti:$secondi';
+}
+
+String formattaOre(Duration durata) {
+  return '${durata.inHours}h ${durata.inMinutes % 60}m';
+}
+
+String formattaOra(DateTime data) {
+  final ore = data.hour.toString().padLeft(2, '0');
+  final minuti = data.minute.toString().padLeft(2, '0');
+
+  return '$ore:$minuti';
+}
+
+String formattaData(DateTime data) {
+  final giorno = data.day.toString().padLeft(2, '0');
+  final mese = data.month.toString().padLeft(2, '0');
+
+  return '$giorno/$mese/${data.year}';
+}
+
+String nomeMese(int mese) {
+  const mesi = [
+    'Gennaio',
+    'Febbraio',
+    'Marzo',
+    'Aprile',
+    'Maggio',
+    'Giugno',
+    'Luglio',
+    'Agosto',
+    'Settembre',
+    'Ottobre',
+    'Novembre',
+    'Dicembre',
+  ];
+
+  return mesi[mese - 1];
 }
