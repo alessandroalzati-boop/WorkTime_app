@@ -1,5 +1,6 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
+import '../services/database_services.dart';
 import '../widgets/app_widgets.dart';
 
 class ScheduleScreen extends StatefulWidget {
@@ -15,6 +16,49 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
 
   double _breakMinutes = 60;
 
+  bool _isLoading = true;
+  bool _isSaving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSettings();
+  }
+
+  // Carica le impostazioni dal database.
+  Future<void> _loadSettings() async {
+    try {
+      final settings = await DatabaseService.instance.getWorkSettings();
+
+      if (!mounted) return;
+
+      setState(() {
+        _entryTime = _parseTime(settings['entryTime'] as String);
+        _exitTime = _parseTime(settings['exitTime'] as String);
+        _breakMinutes = (settings['breakMinutes'] as int).toDouble();
+        _isLoading = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+
+      setState(() {
+        _isLoading = false;
+      });
+
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Errore nel caricamento: $error')));
+    }
+  }
+
+  // Converte una stringa HH:mm in TimeOfDay.
+  TimeOfDay _parseTime(String value) {
+    final parts = value.split(':');
+
+    return TimeOfDay(hour: int.parse(parts[0]), minute: int.parse(parts[1]));
+  }
+
+  // Apre il selettore dell'orario.
   Future<void> _selectTime(bool isEntry) async {
     final selected = await showTimePicker(
       context: context,
@@ -32,13 +76,60 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
     }
   }
 
+  // Formatta l'orario.
   String _formatTime(TimeOfDay time) {
     return '${time.hour.toString().padLeft(2, '0')}:'
         '${time.minute.toString().padLeft(2, '0')}';
   }
 
+  // Salva le impostazioni in SQLite.
+  Future<void> _saveSettings() async {
+    setState(() {
+      _isSaving = true;
+    });
+
+    try {
+      await DatabaseService.instance.saveWorkSettings(
+        entryTime: _formatTime(_entryTime),
+        exitTime: _formatTime(_exitTime),
+        breakMinutes: _breakMinutes.toInt(),
+      );
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Impostazioni salvate correttamente!'),
+          backgroundColor: appGreen,
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Errore durante il salvataggio: $error'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isSaving = false;
+        });
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (_isLoading) {
+      return const Scaffold(
+        backgroundColor: appBackground,
+        body: Center(child: CircularProgressIndicator(color: appGreen)),
+      );
+    }
+
     return Scaffold(
       backgroundColor: appBackground,
       appBar: AppBar(
@@ -141,13 +232,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
           SizedBox(
             height: 54,
             child: ElevatedButton(
-              onPressed: () {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Impostazioni salvate temporaneamente'),
-                  ),
-                );
-              },
+              onPressed: _isSaving ? null : _saveSettings,
               style: ElevatedButton.styleFrom(
                 backgroundColor: appGreen,
                 foregroundColor: Colors.white,
@@ -155,10 +240,22 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                   borderRadius: BorderRadius.circular(15),
                 ),
               ),
-              child: const Text(
-                'Salva impostazioni',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-              ),
+              child: _isSaving
+                  ? const SizedBox(
+                      width: 22,
+                      height: 22,
+                      child: CircularProgressIndicator(
+                        color: Colors.white,
+                        strokeWidth: 2,
+                      ),
+                    )
+                  : const Text(
+                      'Salva impostazioni',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 16,
+                      ),
+                    ),
             ),
           ),
         ],

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 const Color appGreen = Color(0xFF397A65);
 const Color appText = Color(0xFF26332D);
@@ -41,7 +41,7 @@ class AppHeader extends StatelessWidget {
             ],
           ),
         ),
-        if (action != null) action!,
+        ?action,
       ],
     );
   }

@@ -1,7 +1,9 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
+import '../models/work_day.dart';
+import '../services/database_services.dart';
 import '../widgets/app_widgets.dart';
 import '../widgets/summary_card.dart';
 
@@ -15,23 +17,47 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   DateTime? _startTime;
   DateTime? _endTime;
+
   Timer? _timer;
 
   Duration _elapsed = Duration.zero;
+
+  int _breakMinutes = 60;
+
+  bool _isSaving = false;
 
   bool get _isWorking => _startTime != null && _endTime == null;
 
   @override
   void initState() {
     super.initState();
+
     WidgetsBinding.instance.addObserver(this);
+
+    _loadBreakSettings();
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
+
     super.dispose();
+  }
+
+  // Recupera la pausa impostata nelle Impostazioni.
+  Future<void> _loadBreakSettings() async {
+    try {
+      final settings = await DatabaseService.instance.getWorkSettings();
+
+      if (!mounted) return;
+
+      setState(() {
+        _breakMinutes = settings['breakMinutes'] as int;
+      });
+    } catch (error) {
+      debugPrint('Errore caricamento impostazioni: $error');
+    }
   }
 
   // Aggiorna il tempo usando l'orario reale.
@@ -44,26 +70,109 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   // Avvia il turno.
-  void _startWork() {
-    setState(() {
-      _startTime = DateTime.now();
-      _endTime = null;
-      _elapsed = Duration.zero;
-    });
+  Future<void> _startWork() async {
+    if (_isWorking) return;
 
-    _timer?.cancel();
+    // Recupera le impostazioni più recenti.
+    try {
+      final settings = await DatabaseService.instance.getWorkSettings();
 
-    _timer = Timer.periodic(const Duration(seconds: 1), (_) => _updateTimer());
+      if (!mounted) return;
+
+      setState(() {
+        _breakMinutes = settings['breakMinutes'] as int;
+        _startTime = DateTime.now();
+        _endTime = null;
+        _elapsed = Duration.zero;
+      });
+
+      _timer?.cancel();
+
+      _timer = Timer.periodic(
+        const Duration(seconds: 1),
+        (_) => _updateTimer(),
+      );
+    } catch (error) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Errore nel caricamento: $error')));
+    }
   }
 
-  // Termina il turno.
-  void _stopWork() {
-    setState(() {
-      _endTime = DateTime.now();
-      _elapsed = _endTime!.difference(_startTime!);
-    });
+  // Formatta un orario.
+  String _formatTime(DateTime time) {
+    return '${time.hour.toString().padLeft(2, '0')}:'
+        '${time.minute.toString().padLeft(2, '0')}';
+  }
+
+  // Termina il turno e lo salva in SQLite.
+  Future<void> _stopWork() async {
+    if (!_isWorking || _startTime == null || _isSaving) return;
+
+    final start = _startTime!;
+    final end = DateTime.now();
 
     _timer?.cancel();
+
+    setState(() {
+      _endTime = end;
+      _elapsed = end.difference(start);
+      _isSaving = true;
+    });
+
+    try {
+      // Recupera la pausa attualmente configurata.
+      final settings = await DatabaseService.instance.getWorkSettings();
+
+      final breakMinutes = settings['breakMinutes'] as int;
+
+      final rawMinutes = end.difference(start).inMinutes;
+
+      final workedMinutes = rawMinutes > breakMinutes
+          ? rawMinutes - breakMinutes
+          : 0;
+
+      final workDay = WorkDay(
+        date: DateTime(start.year, start.month, start.day),
+        startTime: _formatTime(start),
+        endTime: _formatTime(end),
+        breakMinutes: breakMinutes,
+        workedMinutes: workedMinutes,
+      );
+
+      // Salva la giornata nel database.
+      await DatabaseService.instance.insertWorkDay(workDay);
+
+      if (!mounted) return;
+
+      setState(() {
+        _breakMinutes = breakMinutes;
+      });
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Giornata lavorativa salvata!'),
+          backgroundColor: appGreen,
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Errore durante il salvataggio: $error'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isSaving = false;
+        });
+      }
+    }
   }
 
   // Quando torni nell'app, ricalcola il tempo.
@@ -88,20 +197,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   String get _startFormatted {
     if (_startTime == null) return '--:--';
 
-    return '${_startTime!.hour.toString().padLeft(2, '0')}:'
-        '${_startTime!.minute.toString().padLeft(2, '0')}';
+    return _formatTime(_startTime!);
   }
 
   String get _endFormatted {
     if (_endTime == null) return '--:--';
 
-    return '${_endTime!.hour.toString().padLeft(2, '0')}:'
-        '${_endTime!.minute.toString().padLeft(2, '0')}';
+    return _formatTime(_endTime!);
   }
 
-  // Calcola le ore lavorate escludendo 60 minuti di pausa.
+  // Calcola le ore lavorate usando la pausa configurata.
   Duration get _workedTime {
-    final minutes = _elapsed.inMinutes - 60;
+    final minutes = _elapsed.inMinutes - _breakMinutes;
 
     return Duration(minutes: minutes > 0 ? minutes : 0);
   }
@@ -191,10 +298,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   SizedBox(
                     width: double.infinity,
                     child: ElevatedButton.icon(
-                      onPressed: _isWorking ? _stopWork : _startWork,
+                      onPressed: _isSaving
+                          ? null
+                          : _isWorking
+                          ? _stopWork
+                          : _startWork,
                       icon: Icon(_isWorking ? Icons.stop : Icons.play_arrow),
                       label: Text(
-                        _isWorking ? 'Termina turno' : 'Inizia turno',
+                        _isSaving
+                            ? 'Salvataggio...'
+                            : _isWorking
+                            ? 'Termina turno'
+                            : 'Inizia turno',
                       ),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: Colors.white,
@@ -226,7 +341,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     icon: Icons.login,
                   ),
                 ),
+
                 const SizedBox(width: 12),
+
                 Expanded(
                   child: SummaryCard(
                     title: 'Uscita',
@@ -243,7 +360,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             SummaryCard(
               title: 'Ore lavorate',
               value: _formattedWorkedTime,
-              subtitle: 'Totale, pausa di 60 minuti esclusa',
+              subtitle: 'Pausa di $_breakMinutes minuti esclusa',
               icon: Icons.access_time,
             ),
 
@@ -269,16 +386,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 child: Row(
                   children: [
                     const Icon(Icons.work_outline, color: appGreen),
+
                     const SizedBox(width: 12),
+
                     Expanded(
                       child: Text(
-                        '${_startFormatted} - ${_endFormatted}',
+                        '$_startFormatted - $_endFormatted',
                         style: const TextStyle(
                           color: appText,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
                     ),
+
                     Text(
                       _isWorking ? 'In corso' : _formattedWorkedTime,
                       style: const TextStyle(
