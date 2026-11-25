@@ -21,6 +21,8 @@ dependencies:
 
   # Selezione immagini dal dispositivo
   image_picker: ^1.2.1
+  flutter_local_notifications: ^23.0.4
+  firebase_messaging: ^17.1.0
 
 dev_dependencies:
   flutter_test:
