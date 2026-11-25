@@ -1,6 +1,7 @@
+
 import 'dart:async';
 
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
 import '../models/work_day.dart';
 import '../services/database_services.dart';
@@ -100,7 +101,10 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
 
   // Calcola i minuti totali del mese.
   int get _totalMinutes {
-    return _monthDays.fold(0, (total, day) => total + day.workedMinutes);
+    return _monthDays.fold(
+      0,
+      (total, day) => total + day.workedMinutes,
+    );
   }
 
   // Calcola le giornate lavorate.
@@ -120,14 +124,19 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
     final Map<int, int> weeks = {};
 
     for (final day in _monthDays) {
-      final firstDay = DateTime(_selectedMonth.year, _selectedMonth.month, 1);
+      final firstDay = DateTime(
+        _selectedMonth.year,
+        _selectedMonth.month,
+        1,
+      );
 
       // La settimana inizia di lunedì.
       final offset = firstDay.weekday - 1;
 
       final weekNumber = ((day.date.day + offset - 1) ~/ 7) + 1;
 
-      weeks[weekNumber] = (weeks[weekNumber] ?? 0) + day.workedMinutes;
+      weeks[weekNumber] =
+          (weeks[weekNumber] ?? 0) + day.workedMinutes;
     }
 
     return weeks;
@@ -135,7 +144,11 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
 
   // Numero di settimane presenti nel mese.
   int get _numberOfWeeks {
-    final firstDay = DateTime(_selectedMonth.year, _selectedMonth.month, 1);
+    final firstDay = DateTime(
+      _selectedMonth.year,
+      _selectedMonth.month,
+      1,
+    );
 
     final daysInMonth = DateTime(
       _selectedMonth.year,
@@ -162,7 +175,9 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
   @override
   Widget build(BuildContext context) {
     if (_isLoading) {
-      return const Center(child: CircularProgressIndicator(color: appGreen));
+      return const Center(
+        child: CircularProgressIndicator(color: appGreen),
+      );
     }
 
     if (_error != null) {
@@ -172,7 +187,11 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.error_outline, size: 45, color: Colors.red),
+              const Icon(
+                Icons.error_outline,
+                size: 45,
+                color: Colors.red,
+              ),
               const SizedBox(height: 12),
               const Text('Errore nel caricamento del riepilogo'),
               const SizedBox(height: 12),
@@ -210,7 +229,10 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
 
             // Selezione del mese.
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              padding: const EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: 8,
+              ),
               decoration: BoxDecoration(
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(18),
@@ -220,9 +242,11 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
                 children: [
                   IconButton(
                     onPressed: () => _changeMonth(-1),
-                    icon: const Icon(Icons.chevron_left, color: appGreen),
+                    icon: const Icon(
+                      Icons.chevron_left,
+                      color: appGreen,
+                    ),
                   ),
-
                   Text(
                     _formattedMonth,
                     style: const TextStyle(
@@ -231,10 +255,12 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
                       color: appText,
                     ),
                   ),
-
                   IconButton(
                     onPressed: () => _changeMonth(1),
-                    icon: const Icon(Icons.chevron_right, color: appGreen),
+                    icon: const Icon(
+                      Icons.chevron_right,
+                      color: appGreen,
+                    ),
                   ),
                 ],
               ),
@@ -263,9 +289,7 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
                     icon: Icons.calendar_today,
                   ),
                 ),
-
                 const SizedBox(width: 12),
-
                 Expanded(
                   child: SummaryCard(
                     title: 'Media',
@@ -279,7 +303,9 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
 
             const SizedBox(height: 28),
 
-            const SectionTitle(title: 'Andamento settimanale'),
+            const SectionTitle(
+              title: 'Andamento settimanale',
+            ),
 
             const SizedBox(height: 15),
 
@@ -287,7 +313,8 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
               const EmptyState(
                 icon: Icons.bar_chart,
                 title: 'Nessuna giornata registrata',
-                description: 'Non ci sono ancora ore lavorate per questo mese.',
+                description:
+                    'Non ci sono ancora ore lavorate per questo mese.',
               )
             else
               ...List.generate(_numberOfWeeks, (index) {
@@ -303,7 +330,8 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        mainAxisAlignment:
+                            MainAxisAlignment.spaceBetween,
                         children: [
                           Text(
                             'Settimana $weekNumber',
@@ -312,7 +340,6 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
                               fontWeight: FontWeight.w500,
                             ),
                           ),
-
                           Text(
                             _formatDuration(minutes),
                             style: const TextStyle(
@@ -322,16 +349,15 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
                           ),
                         ],
                       ),
-
                       const SizedBox(height: 9),
-
                       ClipRRect(
                         borderRadius: BorderRadius.circular(20),
                         child: LinearProgressIndicator(
                           value: progress,
                           minHeight: 10,
                           backgroundColor: const Color(0xFFE2EAE5),
-                          valueColor: const AlwaysStoppedAnimation<Color>(
+                          valueColor:
+                              const AlwaysStoppedAnimation<Color>(
                             appGreen,
                           ),
                         ),
@@ -351,13 +377,19 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
               ),
               child: const Row(
                 children: [
-                  Icon(Icons.info_outline, color: appGreen),
+                  Icon(
+                    Icons.info_outline,
+                    color: appGreen,
+                  ),
                   SizedBox(width: 12),
                   Expanded(
                     child: Text(
                       'I dati vengono calcolati automaticamente '
                       'dalle giornate salvate in SQLite.',
-                      style: TextStyle(color: appText, fontSize: 13),
+                      style: TextStyle(
+                        color: appText,
+                        fontSize: 13,
+                      ),
                     ),
                   ),
                 ],
