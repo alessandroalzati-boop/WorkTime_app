@@ -434,7 +434,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               showAboutDialog(
                 context: context,
                 applicationName: 'WorkTime',
-                applicationVersion: '1.0.0',
+                applicationVersion: '1.0.1',
                 applicationLegalese: 'Gestione delle ore lavorative',
               );
             },
