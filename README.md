@@ -1,4 +1,3 @@
-<<<<<<< HEAD
 # worktime
 
 A new Flutter project.
@@ -16,7 +15,3 @@ A few resources to get you started if this is your first Flutter project:
 For help getting started with Flutter development, view the
 [online documentation](https://docs.flutter.dev/), which offers tutorials,
 samples, guidance on mobile development, and a full API reference.
-=======
-# WorkTime_app
-Apllicazione per controllo ore di lavoro e straordinari lavorativi
->>>>>>> 44b37cf7123bf0b459098a33ad187c4569b60209
