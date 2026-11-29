@@ -1,4 +1,3 @@
-<<<<<<< HEAD
 # worktime
 
 A new Flutter project.
@@ -19,4 +18,4 @@ samples, guidance on mobile development, and a full API reference.
 =======
 # WorkTime_app
 Apllicazione per controllo ore di lavoro e straordinari lavorativi
->>>>>>> 44b37cf7123bf0b459098a33ad187c4569b60209
+
