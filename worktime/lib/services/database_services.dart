@@ -1,3 +1,4 @@
+
 import 'dart:typed_data';
 
 import 'package:sqflite/sqflite.dart';
@@ -31,6 +32,7 @@ class DatabaseService {
     );
   }
 
+  // Crea le tabelle del database.
   Future<void> _createDB(Database db, int version) async {
     await db.execute('''
       CREATE TABLE work_days (
@@ -48,7 +50,12 @@ class DatabaseService {
     await _createPreferencesTable(db);
   }
 
-  Future<void> _upgradeDB(Database db, int oldVersion, int newVersion) async {
+  // Aggiorna il database quando cambia versione.
+  Future<void> _upgradeDB(
+    Database db,
+    int oldVersion,
+    int newVersion,
+  ) async {
     if (oldVersion < 2) {
       await _createSettingsTable(db);
     }
@@ -58,7 +65,10 @@ class DatabaseService {
     }
 
     if (oldVersion < 4) {
-      await _createPreferencesTable(db, includeProfileImage: false);
+      await _createPreferencesTable(
+        db,
+        includeProfileImage: false,
+      );
     }
 
     if (oldVersion < 5) {
@@ -69,6 +79,7 @@ class DatabaseService {
     }
   }
 
+  // Crea la tabella delle impostazioni lavorative.
   Future<void> _createSettingsTable(Database db) async {
     await db.execute('''
       CREATE TABLE work_settings (
@@ -87,6 +98,7 @@ class DatabaseService {
     });
   }
 
+  // Crea la tabella del turno attivo.
   Future<void> _createActiveShiftTable(Database db) async {
     await db.execute('''
       CREATE TABLE active_shift (
@@ -97,7 +109,7 @@ class DatabaseService {
     ''');
   }
 
-  // Tabella delle preferenze grafiche.
+  // Crea la tabella delle preferenze grafiche.
   Future<void> _createPreferencesTable(
     Database db, {
     bool includeProfileImage = true,
@@ -122,7 +134,11 @@ class DatabaseService {
     );
 
     if (result.isEmpty) {
-      return {'entryTime': '09:00', 'exitTime': '17:00', 'breakMinutes': 60};
+      return {
+        'entryTime': '09:00',
+        'exitTime': '17:00',
+        'breakMinutes': 60,
+      };
     }
 
     return result.first;
@@ -136,12 +152,16 @@ class DatabaseService {
   }) async {
     final db = await database;
 
-    await db.insert('work_settings', {
-      'id': 1,
-      'entryTime': entryTime,
-      'exitTime': exitTime,
-      'breakMinutes': breakMinutes,
-    }, conflictAlgorithm: ConflictAlgorithm.replace);
+    await db.insert(
+      'work_settings',
+      {
+        'id': 1,
+        'entryTime': entryTime,
+        'exitTime': exitTime,
+        'breakMinutes': breakMinutes,
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
   }
 
   // Salva una giornata completata.
@@ -164,11 +184,15 @@ class DatabaseService {
   }) async {
     final db = await database;
 
-    await db.insert('active_shift', {
-      'id': 1,
-      'startDateTime': startTime.toIso8601String(),
-      'breakMinutes': breakMinutes,
-    }, conflictAlgorithm: ConflictAlgorithm.replace);
+    await db.insert(
+      'active_shift',
+      {
+        'id': 1,
+        'startDateTime': startTime.toIso8601String(),
+        'breakMinutes': breakMinutes,
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
   }
 
   // Recupera il turno ancora aperto.
@@ -199,15 +223,57 @@ class DatabaseService {
         'workedMinutes': workDay.workedMinutes,
       });
 
-      await txn.delete('active_shift', where: 'id = ?', whereArgs: [1]);
+      await txn.delete(
+        'active_shift',
+        where: 'id = ?',
+        whereArgs: [1],
+      );
     });
+  }
+
+  // Converte un orario HH:mm in minuti.
+  int _toMinutes(String time) {
+    final parts = time.split(':');
+
+    return int.parse(parts[0]) * 60 +
+        int.parse(parts[1]);
+  }
+
+  // Calcola i minuti di lavoro ordinario dalle Impostazioni.
+  Future<int> _getOrdinaryWorkMinutes() async {
+    final settings = await getWorkSettings();
+
+    final entryTime = settings['entryTime'] as String;
+    final exitTime = settings['exitTime'] as String;
+    final breakMinutes = settings['breakMinutes'] as int;
+
+    final entryMinutes = _toMinutes(entryTime);
+    final exitMinutes = _toMinutes(exitTime);
+
+    int ordinaryMinutes = exitMinutes - entryMinutes;
+
+    // Gestisce i turni che terminano dopo mezzanotte.
+    if (ordinaryMinutes < 0) {
+      ordinaryMinutes += 24 * 60;
+    }
+
+    ordinaryMinutes -= breakMinutes;
+
+    return ordinaryMinutes > 0 ? ordinaryMinutes : 0;
   }
 
   // Recupera le giornate completate e il turno in corso.
   Future<List<WorkDay>> getAllWorkDays() async {
     final db = await database;
 
-    final result = await db.query('work_days', orderBy: 'date DESC');
+    // Recupera la durata lavorativa ordinaria dalle Impostazioni.
+    final ordinaryMinutes = await _getOrdinaryWorkMinutes();
+
+    // Recupera le giornate completate.
+    final result = await db.query(
+      'work_days',
+      orderBy: 'date DESC',
+    );
 
     final days = result.map((row) {
       return WorkDay(
@@ -217,15 +283,21 @@ class DatabaseService {
         endTime: row['endTime'] as String,
         breakMinutes: row['breakMinutes'] as int,
         workedMinutes: row['workedMinutes'] as int,
+        ordinaryWorkMinutes: ordinaryMinutes,
       );
     }).toList();
 
+    // Recupera il turno ancora in corso.
     final activeShift = await getActiveShift();
 
     if (activeShift != null) {
-      final start = DateTime.parse(activeShift['startDateTime'] as String);
+      final start = DateTime.parse(
+        activeShift['startDateTime'] as String,
+      );
 
-      final breakMinutes = activeShift['breakMinutes'] as int;
+      final activeBreakMinutes =
+          activeShift['breakMinutes'] as int;
+
       final elapsed = DateTime.now().difference(start);
 
       days.add(
@@ -233,9 +305,10 @@ class DatabaseService {
           date: DateTime(start.year, start.month, start.day),
           startTime: _formatTime(start),
           endTime: '--:--',
-          breakMinutes: breakMinutes,
+          breakMinutes: activeBreakMinutes,
           workedMinutes: elapsed.inMinutes,
           isInProgress: true,
+          ordinaryWorkMinutes: ordinaryMinutes,
         ),
       );
     }
@@ -245,6 +318,7 @@ class DatabaseService {
     return days;
   }
 
+  // Formatta un orario nel formato HH:mm.
   String _formatTime(DateTime time) {
     return '${time.hour.toString().padLeft(2, '0')}:'
         '${time.minute.toString().padLeft(2, '0')}';
@@ -283,10 +357,14 @@ class DatabaseService {
   Future<void> saveBackgroundImage(Uint8List imageBytes) async {
     final db = await database;
 
-    await db.insert('app_preferences', {
-      'id': 1,
-      'backgroundImage': imageBytes,
-    }, conflictAlgorithm: ConflictAlgorithm.replace);
+    await db.insert(
+      'app_preferences',
+      {
+        'id': 1,
+        'backgroundImage': imageBytes,
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
   }
 
   // Elimina lo sfondo personalizzato.
@@ -321,10 +399,14 @@ class DatabaseService {
   Future<void> saveProfileImage(Uint8List imageBytes) async {
     final db = await database;
 
-    await db.insert('app_preferences', {
-      'id': 1,
-      'profileImage': imageBytes,
-    }, conflictAlgorithm: ConflictAlgorithm.replace);
+    await db.insert(
+      'app_preferences',
+      {
+        'id': 1,
+        'profileImage': imageBytes,
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
   }
 
   // Elimina solamente la foto del profilo.
@@ -343,9 +425,14 @@ class DatabaseService {
   Future<int> deleteWorkDay(int id) async {
     final db = await database;
 
-    return db.delete('work_days', where: 'id = ?', whereArgs: [id]);
+    return db.delete(
+      'work_days',
+      where: 'id = ?',
+      whereArgs: [id],
+    );
   }
 
+  // Chiude la connessione al database.
   Future<void> close() async {
     if (_database == null) return;
 

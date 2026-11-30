@@ -1,45 +1,19 @@
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
-import 'package:firebase_core/firebase_core.dart';
-import 'package:firebase_messaging/firebase_messaging.dart';
-
 import 'package:sqflite/sqflite.dart';
 import 'package:sqflite_common_ffi_web/sqflite_ffi_web.dart';
-
-import 'firebase_options.dart';
 
 import 'services/background_service.dart';
 import 'services/profile_services.dart';
 import 'services/notification_service.dart';
 import 'widgets/bottom_navigation.dart';
 
-// Gestione notifiche ricevute quando l'app è in background.
-@pragma('vm:entry-point')
-Future<void> firebaseMessagingBackgroundHandler(
-  RemoteMessage message,
-) async {
-  await Firebase.initializeApp(
-    options: DefaultFirebaseOptions.currentPlatform,
-  );
-
-  debugPrint('Notifica WorkTime ricevuta in background!');
-}
-
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Inizializzazione Firebase.
-  await Firebase.initializeApp(
-    options: DefaultFirebaseOptions.currentPlatform,
-  );
-
-  // Registrazione del gestore notifiche in background.
-  FirebaseMessaging.onBackgroundMessage(
-    firebaseMessagingBackgroundHandler,
-  );
-
-  // Inizializzazione SQLite per Chrome.
+  // Inizializzazione SQLite per il Web.
   if (kIsWeb) {
     databaseFactory = databaseFactoryFfiWeb;
   }

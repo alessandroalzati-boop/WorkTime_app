@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../models/work_day.dart';
 import '../services/database_services.dart';
+import '../services/notification_service.dart';
 import '../widgets/app_widgets.dart';
 import '../widgets/summary_card.dart';
 
@@ -14,7 +15,8 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
+class _HomeScreenState extends State<HomeScreen>
+    with WidgetsBindingObserver {
   DateTime? _startTime;
   DateTime? _endTime;
 
@@ -49,14 +51,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   // Recupera il turno attivo oppure le impostazioni.
   Future<void> _restoreActiveShift() async {
     try {
-      final activeShift = await DatabaseService.instance.getActiveShift();
+      final activeShift =
+          await DatabaseService.instance.getActiveShift();
 
       if (!mounted) return;
 
       if (activeShift != null) {
-        final start = DateTime.parse(activeShift['startDateTime'] as String);
+        final start =
+            DateTime.parse(activeShift['startDateTime'] as String);
 
-        final breakMinutes = activeShift['breakMinutes'] as int;
+        final breakMinutes =
+            activeShift['breakMinutes'] as int;
 
         setState(() {
           _startTime = start;
@@ -66,8 +71,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         });
 
         _startTimer();
+
+        // Ripristina le notifiche del turno attivo.
+        try {
+          await NotificationService.programmaControlliTurno(
+            inizioTurno: start,
+          );
+        } catch (error) {
+          debugPrint('Errore ripristino notifiche: $error');
+        }
       } else {
-        final settings = await DatabaseService.instance.getWorkSettings();
+        final settings =
+            await DatabaseService.instance.getWorkSettings();
 
         if (!mounted) return;
 
@@ -90,7 +105,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void _startTimer() {
     _timer?.cancel();
 
-    _timer = Timer.periodic(const Duration(seconds: 1), (_) => _updateTimer());
+    _timer = Timer.periodic(
+      const Duration(seconds: 1),
+      (_) => _updateTimer(),
+    );
   }
 
   // Aggiorna il tempo usando l'orario reale.
@@ -109,7 +127,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (_isWorking || _isSaving || _isLoading) return;
 
     try {
-      final settings = await DatabaseService.instance.getWorkSettings();
+      final settings =
+          await DatabaseService.instance.getWorkSettings();
 
       final breakMinutes = settings['breakMinutes'] as int;
 
@@ -130,11 +149,23 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       });
 
       _startTimer();
+
+      // Programma l'avviso "timer ancora attivo".
+      try {
+        await NotificationService.programmaControlliTurno(
+          inizioTurno: start,
+        );
+      } catch (error) {
+        debugPrint('Errore programmazione notifiche: $error');
+      }
     } catch (error) {
       if (!mounted) return;
 
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('Errore avvio turno: $error')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Errore avvio turno: $error'),
+        ),
+      );
     }
   }
 
@@ -187,6 +218,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
       await DatabaseService.instance.completeActiveShift(workDay);
 
+      // Annulla le notifiche dopo il salvataggio.
+      try {
+        await NotificationService.annullaControlliTurno();
+      } catch (error) {
+        debugPrint('Errore annullamento notifiche: $error');
+      }
+
       if (!mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
@@ -198,8 +236,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     } catch (error) {
       if (!mounted) return;
 
-      // Se il salvataggio fallisce, il turno rimane attivo
-      // e può essere recuperato.
+      // Se il salvataggio fallisce, il turno rimane attivo.
       setState(() {
         _endTime = null;
       });
@@ -258,7 +295,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       return _elapsed;
     }
 
-    return Duration(minutes: _calculateWorkedMinutes(_elapsed));
+    return Duration(
+      minutes: _calculateWorkedMinutes(_elapsed),
+    );
   }
 
   String get _formattedWorkedTime {
@@ -271,7 +310,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     if (_isLoading) {
-      return const Center(child: CircularProgressIndicator(color: appGreen));
+      return const Center(
+        child: CircularProgressIndicator(color: appGreen),
+      );
     }
 
     return SafeArea(
@@ -340,9 +381,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     _isWorking
                         ? 'Turno in corso'
                         : _endTime != null
-                        ? 'Turno terminato'
-                        : 'Nessun turno attivo',
-                    style: const TextStyle(color: Colors.white70, fontSize: 14),
+                            ? 'Turno terminato'
+                            : 'Nessun turno attivo',
+                    style: const TextStyle(
+                      color: Colors.white70,
+                      fontSize: 14,
+                    ),
                   ),
 
                   const SizedBox(height: 25),
@@ -353,20 +397,24 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       onPressed: _isSaving || _isLoading
                           ? null
                           : _isWorking
-                          ? _stopWork
-                          : _startWork,
-                      icon: Icon(_isWorking ? Icons.stop : Icons.play_arrow),
+                              ? _stopWork
+                              : _startWork,
+                      icon: Icon(
+                        _isWorking ? Icons.stop : Icons.play_arrow,
+                      ),
                       label: Text(
                         _isSaving
                             ? 'Salvataggio...'
                             : _isWorking
-                            ? 'Termina turno'
-                            : 'Inizia turno',
+                                ? 'Termina turno'
+                                : 'Inizia turno',
                       ),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: Colors.white,
                         foregroundColor: appGreen,
-                        padding: const EdgeInsets.symmetric(vertical: 16),
+                        padding: const EdgeInsets.symmetric(
+                          vertical: 16,
+                        ),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(14),
                         ),
@@ -439,7 +487,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 ),
                 child: Row(
                   children: [
-                    const Icon(Icons.work_outline, color: appGreen),
+                    const Icon(
+                      Icons.work_outline,
+                      color: appGreen,
+                    ),
 
                     const SizedBox(width: 12),
 

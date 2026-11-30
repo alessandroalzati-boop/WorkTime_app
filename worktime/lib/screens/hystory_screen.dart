@@ -1,3 +1,4 @@
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -75,14 +76,18 @@ class _HistoryScreenState extends State<HistoryScreen> {
       builder: (context) {
         return AlertDialog(
           title: const Text('Eliminare la giornata?'),
-          content: Text('Vuoi eliminare la giornata del ${day.formattedDate}?'),
+          content: Text(
+            'Vuoi eliminare la giornata del ${day.formattedDate}?',
+          ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
               child: const Text('Annulla'),
             ),
             FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: Colors.red),
+              style: FilledButton.styleFrom(
+                backgroundColor: Colors.red,
+              ),
               onPressed: () => Navigator.pop(context, true),
               child: const Text('Elimina'),
             ),
@@ -100,14 +105,18 @@ class _HistoryScreenState extends State<HistoryScreen> {
     await _loadDays();
 
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Giornata eliminata correttamente')),
+      const SnackBar(
+        content: Text('Giornata eliminata correttamente'),
+      ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
     if (_isLoading) {
-      return const Center(child: CircularProgressIndicator(color: appGreen));
+      return const Center(
+        child: CircularProgressIndicator(color: appGreen),
+      );
     }
 
     if (_error != null) {
@@ -117,7 +126,11 @@ class _HistoryScreenState extends State<HistoryScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.error_outline, size: 45, color: Colors.red),
+              const Icon(
+                Icons.error_outline,
+                size: 45,
+                color: Colors.red,
+              ),
               const SizedBox(height: 12),
               const Text('Errore nel caricamento dello storico'),
               const SizedBox(height: 12),
@@ -204,7 +217,11 @@ class _HistoryScreenState extends State<HistoryScreen> {
                 ),
                 child: const Column(
                   children: [
-                    Icon(Icons.work_history_outlined, size: 48, color: appGrey),
+                    Icon(
+                      Icons.work_history_outlined,
+                      size: 48,
+                      color: appGrey,
+                    ),
                     SizedBox(height: 12),
                     Text(
                       'Nessuna giornata registrata',
@@ -281,7 +298,9 @@ class _HistoryItem extends StatelessWidget {
                   borderRadius: BorderRadius.circular(14),
                 ),
                 child: Icon(
-                  day.isInProgress ? Icons.timer_outlined : Icons.work_outline,
+                  day.isInProgress
+                      ? Icons.timer_outlined
+                      : Icons.work_outline,
                   color: appGreen,
                 ),
               ),
@@ -302,16 +321,38 @@ class _HistoryItem extends StatelessWidget {
                     const SizedBox(height: 5),
                     Text(
                       '${day.startTime} - ${day.endTime}',
-                      style: const TextStyle(color: appGrey, fontSize: 13),
+                      style: const TextStyle(
+                        color: appGrey,
+                        fontSize: 13,
+                      ),
                     ),
                     const SizedBox(height: 4),
                     Text(
                       'Pausa: ${day.breakMinutes} minuti',
-                      style: const TextStyle(color: appGrey, fontSize: 12),
+                      style: const TextStyle(
+                        color: appGrey,
+                        fontSize: 12,
+                      ),
                     ),
+
+                    // Mostra gli straordinari solo se presenti.
+                    if (!day.isInProgress &&
+                        day.overtimeMinutes > 0) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        'Straordinari: ${day.formattedOvertime}',
+                        style: const TextStyle(
+                          color: Colors.deepOrange,
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
+
+              const SizedBox(width: 8),
 
               Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
@@ -324,6 +365,7 @@ class _HistoryItem extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 4),
+
                   if (day.isInProgress)
                     const Text(
                       'In corso',
@@ -334,7 +376,10 @@ class _HistoryItem extends StatelessWidget {
                       ),
                     )
                   else
-                    const Icon(Icons.chevron_right, color: appGrey),
+                    const Icon(
+                      Icons.chevron_right,
+                      color: appGrey,
+                    ),
                 ],
               ),
 

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../services/notification_settings.dart';
 import '../services/background_service.dart';
 import '../services/profile_services.dart';
 import '../widgets/app_widgets.dart';
@@ -19,7 +20,178 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _isPickingBackground = false;
   bool _isPickingProfile = false;
 
-  // Seleziona una fotografia per lo sfondo.
+  // Impostazioni notifiche
+  int _notificationHours = 9;
+  bool _isLoadingHours = true;
+
+  // Impostazioni ore giornaliere (per straordinari)
+  int _dailyHours = 8;
+  bool _isLoadingDailyHours = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadNotificationHours();
+    _loadDailyHours();
+  }
+
+  // --- Metodi per le notifiche ---
+  Future<void> _loadNotificationHours() async {
+    final hours = await NotificationSettings.getHours();
+    if (!mounted) return;
+    setState(() {
+      _notificationHours = hours;
+      _isLoadingHours = false;
+    });
+  }
+
+  Future<void> _showNotificationHoursDialog() async {
+    int selectedHours = _notificationHours;
+
+    final result = await showDialog<int>(
+      context: context,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              title: const Text('Avvisami dopo'),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    '$selectedHours ore',
+                    style: const TextStyle(
+                      fontSize: 28,
+                      fontWeight: FontWeight.bold,
+                      color: appGreen,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Slider(
+                    value: selectedHours.toDouble(),
+                    min: 1,
+                    max: 12,
+                    divisions: 11,
+                    label: '$selectedHours ore',
+                    activeColor: appGreen,
+                    onChanged: (value) {
+                      setDialogState(() {
+                        selectedHours = value.round();
+                      });
+                    },
+                  ),
+                  const Text(
+                    'Riceverai una notifica se il turno è ancora '
+                    'in corso dopo questo tempo.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 12, color: appGrey),
+                  ),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                  child: const Text('Annulla'),
+                ),
+                FilledButton(
+                  onPressed: () =>
+                      Navigator.pop(dialogContext, selectedHours),
+                  child: const Text('Salva'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    if (result == null || !mounted) return;
+
+    await NotificationSettings.setHours(result);
+
+    setState(() {
+      _notificationHours = result;
+    });
+
+    if (!mounted) return;
+    _showMessage('Avviso impostato a $result ore');
+  }
+
+  // --- Metodi per le ore giornaliere ---
+  Future<void> _loadDailyHours() async {
+    final hours = await NotificationSettings.getDailyHours();
+    if (!mounted) return;
+    setState(() {
+      _dailyHours = hours;
+      _isLoadingDailyHours = false;
+    });
+  }
+
+  Future<void> _showDailyHoursDialog() async {
+    int selectedHours = _dailyHours;
+    final result = await showDialog<int>(
+      context: context,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              title: const Text('Ore giornaliere standard'),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    '$selectedHours ore',
+                    style: const TextStyle(
+                      fontSize: 28,
+                      fontWeight: FontWeight.bold,
+                      color: appGreen,
+                    ),
+                  ),
+                  Slider(
+                    value: selectedHours.toDouble(),
+                    min: 1,
+                    max: 12,
+                    divisions: 11,
+                    label: '$selectedHours ore',
+                    activeColor: appGreen,
+                    onChanged: (value) {
+                      setDialogState(() {
+                        selectedHours = value.round();
+                      });
+                    },
+                  ),
+                  const Text(
+                    'Tutto ciò che supera questo limite verrà conteggiato come straordinario.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 12, color: appGrey),
+                  ),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                  child: const Text('Annulla'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(dialogContext, selectedHours),
+                  child: const Text('Salva'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    if (result == null || !mounted) return;
+    await NotificationSettings.setDailyHours(result);
+    setState(() {
+      _dailyHours = result;
+    });
+    _showMessage('Ore giornaliere impostate a $result ore');
+  }
+
+  // --- Metodi per lo sfondo e il profilo ---
   Future<void> _selectBackground() async {
     if (_isPickingBackground) return;
 
@@ -59,7 +231,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
-  // Ripristina lo sfondo originale.
   Future<void> _removeBackground() async {
     final confirm = await showDialog<bool>(
       context: context,
@@ -98,7 +269,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
-  // Seleziona una fotografia per il profilo.
   Future<void> _selectProfileImage() async {
     if (_isPickingProfile) return;
 
@@ -138,7 +308,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
-  // Rimuove la fotografia del profilo.
   Future<void> _removeProfileImage() async {
     final confirm = await showDialog<bool>(
       context: context,
@@ -218,7 +387,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           ? MemoryImage(profileImage)
                           : null,
                       child: profileImage == null
-                          ? const Icon(Icons.person, color: appGreen, size: 34)
+                          ? const Icon(
+                              Icons.person,
+                              color: appGreen,
+                              size: 34,
+                            )
                           : null,
                     ),
 
@@ -246,7 +419,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
 
                     IconButton(
-                      onPressed: _isPickingProfile ? null : _selectProfileImage,
+                      onPressed:
+                          _isPickingProfile ? null : _selectProfileImage,
                       tooltip: 'Modifica foto profilo',
                       icon: _isPickingProfile
                           ? const SizedBox(
@@ -282,10 +456,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
               return Align(
                 alignment: Alignment.centerRight,
                 child: TextButton.icon(
-                  onPressed: _isPickingProfile ? null : _removeProfileImage,
+                  onPressed:
+                      _isPickingProfile ? null : _removeProfileImage,
                   icon: const Icon(Icons.delete_outline),
                   label: const Text('Rimuovi foto profilo'),
-                  style: TextButton.styleFrom(foregroundColor: Colors.red),
+                  style: TextButton.styleFrom(
+                    foregroundColor: Colors.red,
+                  ),
                 ),
               );
             },
@@ -304,9 +481,34 @@ class _SettingsScreenState extends State<SettingsScreen> {
             onTap: () {
               Navigator.push(
                 context,
-                MaterialPageRoute(builder: (_) => const ScheduleScreen()),
+                MaterialPageRoute(
+                  builder: (_) => const ScheduleScreen(),
+                ),
               );
             },
+          ),
+
+          // NOTIFICHE
+          _SettingsTile(
+            icon: Icons.notifications_outlined,
+            title: 'Notifiche',
+            subtitle: _isLoadingHours
+                ? 'Caricamento...'
+                : 'Avvisami se il turno è ancora attivo dopo '
+                    '$_notificationHours ore',
+            onTap: _isLoadingHours
+                ? null
+                : _showNotificationHoursDialog,
+          ),
+
+          // ORE GIORNALIERE (STRAORDINARI)
+          _SettingsTile(
+            icon: Icons.more_time,
+            title: 'Ore giornaliere',
+            subtitle: _isLoadingDailyHours
+                ? 'Caricamento...'
+                : 'Straordinari oltre $_dailyHours ore',
+            onTap: _isLoadingDailyHours ? null : _showDailyHoursDialog,
           ),
 
           // PERSONALIZZAZIONE DELLO SFONDO.
@@ -322,7 +524,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
               children: [
                 const Row(
                   children: [
-                    Icon(Icons.wallpaper_outlined, color: appGreen, size: 25),
+                    Icon(
+                      Icons.wallpaper_outlined,
+                      color: appGreen,
+                      size: 25,
+                    ),
                     SizedBox(width: 12),
                     Expanded(
                       child: Column(
@@ -338,7 +544,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           SizedBox(height: 3),
                           Text(
                             'Scegli una fotografia dal dispositivo',
-                            style: TextStyle(color: appGrey, fontSize: 12),
+                            style: TextStyle(
+                              color: appGrey,
+                              fontSize: 12,
+                            ),
                           ),
                         ],
                       ),
@@ -370,12 +579,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 SizedBox(
                   width: double.infinity,
                   child: ElevatedButton.icon(
-                    onPressed: _isPickingBackground ? null : _selectBackground,
+                    onPressed: _isPickingBackground
+                        ? null
+                        : _selectBackground,
                     icon: _isPickingBackground
                         ? const SizedBox(
                             width: 18,
                             height: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                            ),
                           )
                         : const Icon(Icons.photo_library_outlined),
                     label: Text(
@@ -409,15 +622,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ],
               ],
             ),
-          ),
-
-          _SettingsTile(
-            icon: Icons.notifications_outlined,
-            title: 'Notifiche',
-            subtitle: 'Promemoria e avvisi',
-            onTap: () {
-              _showMessage('Notifiche: funzione da implementare');
-            },
           ),
 
           const SizedBox(height: 25),
@@ -463,11 +667,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 }
 
+// ============================================================
+// _SettingsTile (in fondo al file, FUORI dalla classe State)
+// ============================================================
 class _SettingsTile extends StatelessWidget {
   final IconData icon;
   final String title;
   final String subtitle;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   const _SettingsTile({
     required this.icon,
@@ -484,19 +691,27 @@ class _SettingsTile extends StatelessWidget {
         color: Colors.white,
         borderRadius: BorderRadius.circular(16),
       ),
-      child: ListTile(
-        onTap: onTap,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 17, vertical: 5),
-        leading: Icon(icon, color: appGreen, size: 24),
-        title: Text(
-          title,
-          style: const TextStyle(color: appText, fontWeight: FontWeight.w600),
+      child: Material(
+        type: MaterialType.transparency,
+        borderRadius: BorderRadius.circular(16),
+        child: ListTile(
+          onTap: onTap,
+          contentPadding:
+              const EdgeInsets.symmetric(horizontal: 17, vertical: 5),
+          leading: Icon(icon, color: appGreen, size: 24),
+          title: Text(
+            title,
+            style: const TextStyle(
+              color: appText,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          subtitle: Text(
+            subtitle,
+            style: const TextStyle(color: appGrey, fontSize: 12),
+          ),
+          trailing: const Icon(Icons.chevron_right, color: appGrey),
         ),
-        subtitle: Text(
-          subtitle,
-          style: const TextStyle(color: appGrey, fontSize: 12),
-        ),
-        trailing: const Icon(Icons.chevron_right, color: appGrey),
       ),
     );
   }

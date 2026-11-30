@@ -1,3 +1,4 @@
+
 import 'package:flutter/material.dart';
 
 import '../models/work_day.dart';
@@ -68,9 +69,17 @@ class WorkDetailsScreen extends StatelessWidget {
 
           const SizedBox(height: 15),
 
-          _DetailRow(icon: Icons.login, title: 'Entrata', value: day.startTime),
+          _DetailRow(
+            icon: Icons.login,
+            title: 'Entrata',
+            value: day.startTime,
+          ),
 
-          _DetailRow(icon: Icons.logout, title: 'Uscita', value: day.endTime),
+          _DetailRow(
+            icon: Icons.logout,
+            title: 'Uscita',
+            value: day.endTime,
+          ),
 
           _DetailRow(
             icon: Icons.coffee_outlined,
@@ -83,6 +92,14 @@ class WorkDetailsScreen extends StatelessWidget {
             title: 'Tempo lavorato',
             value: day.formattedHours,
           ),
+
+          _DetailRow(
+            icon: Icons.trending_up,
+            title: 'Straordinari',
+            value: day.formattedOvertime,
+            valueColor: Colors.deepOrange,
+            iconColor: Colors.deepOrange,
+          ),
         ],
       ),
     );
@@ -93,11 +110,15 @@ class _DetailRow extends StatelessWidget {
   final IconData icon;
   final String title;
   final String value;
+  final Color iconColor;
+  final Color valueColor;
 
   const _DetailRow({
     required this.icon,
     required this.title,
     required this.value,
+    this.iconColor = appGreen,
+    this.valueColor = appText,
   });
 
   @override
@@ -111,7 +132,7 @@ class _DetailRow extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Icon(icon, color: appGreen, size: 23),
+          Icon(icon, color: iconColor, size: 23),
           const SizedBox(width: 14),
           Expanded(
             child: Text(
@@ -124,7 +145,10 @@ class _DetailRow extends StatelessWidget {
           ),
           Text(
             value,
-            style: const TextStyle(fontWeight: FontWeight.bold, color: appText),
+            style: TextStyle(
+              fontWeight: FontWeight.bold,
+              color: valueColor,
+            ),
           ),
         ],
       ),
